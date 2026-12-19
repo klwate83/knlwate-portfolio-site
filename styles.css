@@ -877,3 +877,44 @@ textarea:focus {
     height: 330px;
   }
 }
+
+.portfolio-detail-link {
+  color: #f3f4f5;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+.enquiry-note {
+  color: #c8cdd2;
+  font-size: .83rem;
+  line-height: 1.5;
+}
+
+#contactStatus:empty {
+  display: none;
+}
+
+.floating-enquiry-note {
+  margin: 0;
+  padding: 8px 14px;
+}
+
+.floating-bot-panel.open {
+  max-height: calc(100dvh - 105px);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.floating-bot-window {
+  min-height: 100px;
+  height: min(280px, 38dvh);
+}
+
+.floating-bot-reset {
+  margin-top: 4px;
+}
+
+:where(#case-bot-dashboard, #case-messaging, #case-qa, #enquiry-privacy) {
+  scroll-margin-top: 100px;
+}

@@ -14,7 +14,7 @@ document.querySelectorAll(".nav-links a").forEach((link) => {
   });
 });
 
-const observer = new IntersectionObserver(
+const observer = typeof IntersectionObserver === "function" && new IntersectionObserver(
   (entries) => {
     entries.forEach((entry) => {
       if (entry.isIntersecting) entry.target.classList.add("visible");
@@ -23,7 +23,10 @@ const observer = new IntersectionObserver(
   { threshold: 0.14 }
 );
 
-document.querySelectorAll(".reveal").forEach((el) => observer.observe(el));
+document.querySelectorAll(".reveal").forEach((el) => {
+  if (observer) observer.observe(el);
+  else el.classList.add("visible");
+});
 
 const yearElement = document.getElementById("year");
 if (yearElement) {
@@ -35,318 +38,190 @@ const EMAILJS_SERVICE_ID = "service_1w66one";
 const EMAILJS_TEMPLATE_ID = "template_xtok9cc";
 const EMAILJS_PUBLIC_KEY = "37o18MU5-ou0Vy2FD";
 
-if (typeof emailjs !== "undefined") {
-  emailjs.init(EMAILJS_PUBLIC_KEY);
+const PORTFOLIO_EMAIL = "klwate@live.co.za";
+const EMAIL_CONFIRMATION = "Enquiry accepted for sending. Thank you for reaching out.";
+const EMAIL_FALLBACK = "This site couldn’t confirm sending your enquiry. Open an email draft instead, then press Send in your email app.";
+
+function enquiryBody({ name, email, phone, opportunityType, message }) {
+  return [
+    "Name: " + name, "Email: " + email,
+    ...(phone ? ["Phone: " + phone] : []),
+    ...(opportunityType ? ["Enquiry type: " + opportunityType] : []),
+    "", message,
+  ].join("\r\n");
 }
 
-/* EmailJS Contact Form */
+function emailDraft(data) {
+  return "mailto:" + PORTFOLIO_EMAIL + "?subject=" +
+    encodeURIComponent("Portfolio enquiry") + "&body=" + encodeURIComponent(enquiryBody(data));
+}
+
+async function sendEnquiry(data) {
+  if (typeof emailjs === "undefined") throw new Error("EmailJS SDK is not available");
+  const response = await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, {
+    to_email: PORTFOLIO_EMAIL,
+    name: data.name,
+    email: data.email,
+    from_name: data.name,
+    from_email: data.email,
+    reply_to: data.email,
+    phone: data.phone || "",
+    opportunity_type: data.opportunityType || "",
+    message: enquiryBody(data),
+    source: data.source,
+  }, { publicKey: EMAILJS_PUBLIC_KEY });
+  if (!Number.isInteger(response?.status) || response.status < 200 || response.status >= 300) {
+    throw new Error("Email service did not confirm acceptance");
+  }
+}
+
+function logEnquiryError(error) {
+  const status = Number.isInteger(error?.status) ? error.status : "unavailable";
+  const reason = String(error?.text || error?.message || "Unknown error")
+    .replace(/[^\s<>@]+@[^\s<>@]+/g, "[address]").slice(0, 220);
+  console.error(`Portfolio mail service [${status}]: ${reason}`);
+}
+
 const contactForm = document.getElementById("contactForm");
-
-contactForm?.addEventListener("submit", (event) => {
+const contactStatus = document.getElementById("contactStatus");
+const contactEmailFallback = document.getElementById("contactEmailFallback");
+contactForm?.addEventListener("submit", async (event) => {
   event.preventDefault();
-
-  if (typeof emailjs === "undefined") {
-    alert("Email service is not available. Please try again later.");
+  const button = contactForm.querySelector("button[type='submit']");
+  if (button.disabled) return;
+  const fields = new FormData(contactForm);
+  const data = {
+    name: String(fields.get("name") || "").trim(),
+    email: String(fields.get("email") || "").trim(),
+    message: String(fields.get("message") || "").trim(),
+    source: "Portfolio contact form"
+  };
+  if (!data.name || !data.email || !data.message) {
+    contactStatus.textContent = "Please enter your name, email and message.";
     return;
   }
-
-  const submitButton = contactForm.querySelector("button[type='submit']");
-  const originalButtonText = submitButton.textContent;
-
-  submitButton.textContent = "Sending...";
-  submitButton.disabled = true;
-
-  emailjs
-    .sendForm(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, contactForm)
-    .then(() => {
-      submitButton.textContent = "Message sent";
-      contactForm.reset();
-
-      setTimeout(() => {
-        submitButton.textContent = originalButtonText;
-        submitButton.disabled = false;
-      }, 3000);
-    })
-    .catch((error) => {
-      console.error("EmailJS Error:", error);
-      submitButton.textContent = "Send failed";
-
-      setTimeout(() => {
-        submitButton.textContent = originalButtonText;
-        submitButton.disabled = false;
-      }, 3000);
-    });
+  button.disabled = true;
+  contactStatus.textContent = "Sending…";
+  contactEmailFallback.hidden = true;
+  try {
+    await sendEnquiry(data);
+    contactStatus.textContent = EMAIL_CONFIRMATION;
+    contactForm.reset();
+  } catch (error) {
+    logEnquiryError(error);
+    contactStatus.textContent = EMAIL_FALLBACK;
+    contactEmailFallback.href = emailDraft(data);
+    contactEmailFallback.hidden = false;
+  } finally {
+    button.disabled = false;
+  }
 });
 
-/* Shared Validation */
-function validateLeadInput(value, validationType) {
-  const cleanValue = value.trim();
-
-  if (validationType === "name") {
-    if (cleanValue.length < 2) {
-      return "Please enter your full name with at least 2 characters.";
-    }
-
-    if (!/^[a-zA-ZÀ-ÿ' -]+$/.test(cleanValue)) {
-      return "Please enter a valid name using letters only.";
-    }
-  }
-
-  if (validationType === "email") {
-    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-
-    if (!emailPattern.test(cleanValue)) {
-      return "Please enter a valid email address, for example name@example.com.";
-    }
-  }
-
-  if (validationType === "phone") {
-    const normalizedPhone = cleanValue.replace(/\s+/g, "");
-    const phonePattern = /^(\+27|27|0)[6-8][0-9]{8}$/;
-
-    if (!phonePattern.test(normalizedPhone)) {
-      return "Please enter a valid South African mobile number, for example 0615426276 or +27615426276.";
-    }
-  }
-
-  if (validationType === "required") {
-    if (cleanValue.length < 3) {
-      return "Please provide a little more detail so I can capture the enquiry properly.";
-    }
-  }
-
-  return "";
-}
-
-function renderTemplate(text, dataSource) {
-  return text.replace(/\{\{(.*?)\}\}/g, (_, key) => dataSource[key.trim()] || "");
-}
-
-/* Floating Portfolio Lead Assistant */
-const floatingBotLauncher = document.getElementById("floatingBotLauncher");
-const floatingBotPanel = document.getElementById("floatingBotPanel");
-const floatingBotClose = document.getElementById("floatingBotClose");
-const floatingBotWindow = document.getElementById("floatingBotWindow");
-const floatingBotForm = document.getElementById("floatingBotForm");
-const floatingBotInput = document.getElementById("floatingBotInput");
-const floatingBotReset = document.getElementById("floatingBotReset");
-
-const portfolioLeadFlow = [
-  {
-    type: "message",
-    text: "Hi, I’m Keletso’s portfolio assistant. I can help capture your hiring, consulting, or project enquiry.",
-  },
-  {
-    type: "input",
-    prompt: "Please share your full name.",
-    variable: "name",
-    validate: "name",
-  },
-  {
-    type: "input",
-    prompt: "Thanks {{name}}. Please share your email address.",
-    variable: "email",
-    validate: "email",
-  },
-  {
-    type: "input",
-    prompt: "Please share your phone number. South African format is accepted, e.g. 0615426276 or +27615426276.",
-    variable: "phone",
-    validate: "phone",
-  },
-  {
-    type: "input",
-    prompt: "What opportunity best describes your enquiry? Example: employment opportunity, consulting engagement, AI project, web development, business analysis, QA transformation, or general enquiry.",
-    variable: "opportunityType",
-    validate: "required",
-  },
-  {
-    type: "input",
-    prompt: "Please give me a short summary of what you would like to discuss with Keletso.",
-    variable: "message",
-    validate: "required",
-  },
-  {
-    type: "message",
-    text: "Thanks {{name}}. I captured your enquiry for: {{opportunityType}}. I’ll send this to Keletso so he can follow up with you.",
-  },
-  {
-    type: "send",
-  },
-  {
-    type: "end",
-    text: "Your enquiry has been submitted. Thank you for reaching out.",
-  },
+const launcher = document.getElementById("floatingBotLauncher");
+const panel = document.getElementById("floatingBotPanel");
+const closeAssistant = document.getElementById("floatingBotClose");
+const chat = document.getElementById("floatingBotWindow");
+const botForm = document.getElementById("floatingBotForm");
+const botInput = document.getElementById("floatingBotInput");
+const botSend = botForm?.querySelector("button[type='submit']");
+const botReset = document.getElementById("floatingBotReset");
+const fallback = document.getElementById("floatingFallback");
+const fallbackLink = document.getElementById("floatingFallbackLink");
+const steps = [
+  { field: "name", prompt: "What’s your name?", limit: 100, valid: v => v.length >= 2 },
+  { field: "email", prompt: "Which email address should Keletso reply to?", limit: 200, inputMode: "email", valid: v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(v) },
+  { field: "phone", prompt: "Phone number (optional). Enter a local or international number, or type Skip and press Send.", limit: 32, valid: v => v === "" || /^[+()\d .-]{6,32}$/.test(v) && v.replace(/\D/g, "").length >= 6 },
+  { field: "opportunityType", prompt: "What’s the enquiry about? For example: hiring, consulting, an AI project or general enquiry.", limit: 120, valid: v => v.length >= 3 },
+  { field: "message", prompt: "What would you like to discuss? Press Send to submit this enquiry.", limit: 1200, valid: v => v.length >= 3 },
 ];
+let index = 0;
+let lead = {};
+let sending = false;
+let started = false;
 
-let floatingFlowIndex = 0;
-let floatingLeadData = {};
-
-function addFloatingMessage(text, sender = "bot") {
-  if (!floatingBotWindow) return;
-
+function addMessage(text, sender = "bot") {
   const message = document.createElement("div");
-  message.className = `floating-message ${sender}`;
+  message.className = "floating-message " + sender;
   message.textContent = text;
-
-  floatingBotWindow.appendChild(message);
-  floatingBotWindow.scrollTop = floatingBotWindow.scrollHeight;
+  chat.appendChild(message);
+  chat.scrollTop = chat.scrollHeight;
 }
 
-function setFloatingInputState(enabled, placeholder = "Type your response...") {
-  if (!floatingBotInput) return;
-
-  floatingBotInput.disabled = !enabled;
-  floatingBotInput.placeholder = placeholder;
-
-  if (enabled) {
-    floatingBotInput.focus();
-  }
+function promptStep() {
+  const next = steps[index];
+  addMessage(next.prompt);
+  botInput.disabled = false;
+  botSend.disabled = false;
+  botInput.inputMode = next.inputMode || "text";
+  botInput.maxLength = next.limit;
+  botInput.placeholder = next.field === "phone" ? "Optional: type Skip" : "Type your response…";
+  botInput.focus();
 }
 
-function processFloatingBotStep() {
-  const step = portfolioLeadFlow[floatingFlowIndex];
-  if (!step) return;
-
-  if (step.type === "message") {
-    addFloatingMessage(renderTemplate(step.text, floatingLeadData));
-    floatingFlowIndex++;
-    setTimeout(processFloatingBotStep, 700);
-    return;
-  }
-
-  if (step.type === "input") {
-    addFloatingMessage(renderTemplate(step.prompt, floatingLeadData));
-    setFloatingInputState(true);
-    return;
-  }
-
-  if (step.type === "send") {
-    sendFloatingLead();
-    return;
-  }
-
-  if (step.type === "end") {
-    addFloatingMessage(step.text);
-    setFloatingInputState(false, "Submitted. Restart to send a new enquiry.");
-  }
+function startAssistant() {
+  if (sending) return;
+  started = true;
+  index = 0;
+  lead = { source: "Portfolio Assistant" };
+  botInput.value = "";
+  fallback.hidden = true;
+  fallbackLink.href = "mailto:" + PORTFOLIO_EMAIL;
+  chat.replaceChildren();
+  addMessage("Hi, I’m Keletso’s portfolio assistant. I can take your enquiry here, or you can email Keletso directly.");
+  promptStep();
 }
 
-function startFloatingBot() {
-  if (!floatingBotWindow || !floatingBotInput) return;
-
-  floatingBotWindow.innerHTML = "";
-  floatingLeadData = {
-    source: "Keletso Lwate Portfolio Floating Assistant",
-    submittedAt: new Date().toLocaleString("en-ZA"),
-  };
-  floatingFlowIndex = 0;
-
-  floatingBotInput.value = "";
-  setFloatingInputState(false, "Starting assistant...");
-
-  setTimeout(processFloatingBotStep, 350);
+function setPanel(open) {
+  panel.classList.toggle("open", open);
+  launcher.setAttribute("aria-expanded", String(open));
+  if (!open) launcher.focus();
+  else if (!started) startAssistant();
+  else if (!botInput.disabled) botInput.focus();
+  else closeAssistant.focus();
 }
 
-function sendFloatingLead() {
-  if (typeof emailjs === "undefined") {
-    addFloatingMessage("I captured your details, but the email service is not available right now. Please contact Keletso directly at klwate@live.co.za.", "error");
-    floatingFlowIndex++;
-    setTimeout(processFloatingBotStep, 700);
-    return;
-  }
-
-  setFloatingInputState(false, "Submitting enquiry...");
-  addFloatingMessage("Submitting your enquiry now...");
-
-  const combinedMessage = `
-New portfolio lead received.
-
-Name: ${floatingLeadData.name}
-Email: ${floatingLeadData.email}
-Phone: ${floatingLeadData.phone}
-Opportunity Type: ${floatingLeadData.opportunityType}
-Message: ${floatingLeadData.message}
-Source: ${floatingLeadData.source}
-Submitted At: ${floatingLeadData.submittedAt}
-`;
-
-  const templateParams = {
-    to_email: "klwate@live.co.za",
-    name: floatingLeadData.name,
-    email: floatingLeadData.email,
-    phone: floatingLeadData.phone,
-    opportunity_type: floatingLeadData.opportunityType,
-    message: combinedMessage,
-    source: floatingLeadData.source,
-    submitted_at: floatingLeadData.submittedAt,
-  };
-
-  emailjs
-    .send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, templateParams)
-    .then(() => {
-      floatingFlowIndex++;
-      setTimeout(processFloatingBotStep, 700);
-    })
-    .catch((error) => {
-      console.error("Floating Bot EmailJS Error:", error);
-      addFloatingMessage("I could not submit the enquiry automatically. Please email Keletso directly at klwate@live.co.za.", "error");
-      setFloatingInputState(false, "Submission failed. Restart to try again.");
-    });
-}
-
-floatingBotLauncher?.addEventListener("click", () => {
-
-    if (!floatingBotPanel) return;
-
-    const isOpen = floatingBotPanel.classList.contains("open");
-
-    if (isOpen) {
-        floatingBotPanel.classList.remove("open");
-        return;
-    }
-
-    floatingBotPanel.classList.add("open");
-
-    if (floatingBotWindow && floatingBotWindow.children.length === 0) {
-        startFloatingBot();
-    }
-});
-
-floatingBotClose?.addEventListener("click", () => {
-  floatingBotPanel?.classList.remove("open");
-});
-
-floatingBotReset?.addEventListener("click", startFloatingBot);
-
-floatingBotForm?.addEventListener("submit", (event) => {
+launcher?.addEventListener("click", () => setPanel(!panel.classList.contains("open")));
+closeAssistant?.addEventListener("click", () => setPanel(false));
+panel?.addEventListener("keydown", e => { if (e.key === "Escape") setPanel(false); });
+botReset?.addEventListener("click", startAssistant);
+botForm?.addEventListener("submit", async (event) => {
   event.preventDefault();
-
-  const step = portfolioLeadFlow[floatingFlowIndex];
-  const value = floatingBotInput?.value.trim();
-
-  if (!step || step.type !== "input" || !value) return;
-
-  const validationError = validateLeadInput(value, step.validate);
-
-  if (validationError) {
-    addFloatingMessage(validationError, "error");
-    floatingBotInput.value = "";
-    floatingBotInput.focus();
+  const step = steps[index];
+  if (!step || sending) return;
+  let value = botInput.value.trim();
+  if (step.field === "phone" && /^skip$/i.test(value)) value = "";
+  if (!step.valid(value)) {
+    addMessage(step.field === "email" ? "Enter a valid reply email address." :
+      step.field === "phone" ? "Enter a phone number or type Skip." : "Please add a little more detail.", "error");
+    botInput.focus();
     return;
   }
-
-  addFloatingMessage(value, "user");
-
-  if (step.variable === "phone") {
-    floatingLeadData[step.variable] = value.replace(/\s+/g, "");
-  } else {
-    floatingLeadData[step.variable] = value;
+  lead[step.field] = value;
+  addMessage(value || "Skipped", "user");
+  index++;
+  botInput.value = "";
+  if (index < steps.length) {
+    promptStep();
+    return;
   }
-
-  floatingBotInput.value = "";
-  setFloatingInputState(false);
-
-  floatingFlowIndex++;
-  setTimeout(processFloatingBotStep, 700);
+  sending = true;
+  botInput.disabled = true;
+  botSend.disabled = true;
+  botReset.disabled = true;
+  botInput.placeholder = "Sending enquiry…";
+  try {
+    await sendEnquiry(lead);
+    addMessage(EMAIL_CONFIRMATION);
+    botInput.placeholder = "Restart to send another enquiry";
+  } catch (error) {
+    logEnquiryError(error);
+    addMessage(EMAIL_FALLBACK, "error");
+    fallbackLink.href = emailDraft(lead);
+    fallback.hidden = false;
+    botInput.placeholder = "Sending could not be confirmed";
+    if (panel.classList.contains("open")) fallbackLink.focus();
+  } finally {
+    sending = false;
+    botReset.disabled = false;
+  }
 });
