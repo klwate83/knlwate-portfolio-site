@@ -34,7 +34,7 @@ if (yearElement) {
 }
 
 /* EmailJS Configuration */
-const EMAILJS_SERVICE_ID = "service_1w66one";
+const EMAILJS_SERVICE_ID = "service_jifgpoj";
 const EMAILJS_TEMPLATE_ID = "template_xtok9cc";
 const EMAILJS_PUBLIC_KEY = "37o18MU5-ou0Vy2FD";
 
@@ -60,6 +60,7 @@ async function sendEnquiry(data) {
   if (typeof emailjs === "undefined") throw new Error("EmailJS SDK is not available");
   const response = await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, {
     to_email: PORTFOLIO_EMAIL,
+    title: "Portfolio enquiry",
     name: data.name,
     email: data.email,
     from_name: data.name,
